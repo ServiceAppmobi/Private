@@ -92,8 +92,12 @@ jobs:
           pending_urls={x["url"] for x in pending}
           fresh=[x for x in results if x["url"] not in seen and x["url"] not in pending_urls]
           alert_items=pending+fresh
+          smtp_ready=all(os.getenv(k,"").strip() for k in ["SMTP_HOST","SMTP_USERNAME","SMTP_PASSWORD","SMTP_FROM"])
           now=datetime.now(timezone.utc)
           timestamp=now.strftime("%Y-%m-%d %H:%M UTC")
+          if not fresh and pending and not smtp_ready:
+              print(f"No new discoveries. {len(pending)} alert(s) remain queued until SMTP is configured; no repeated report/commit.")
+              raise SystemExit(0)
           if not alert_items:
               print(f"No new URLs ({len(results)} scanned). No report/email/commit generated.")
               raise SystemExit(0)
