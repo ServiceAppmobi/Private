@@ -1,0 +1,108 @@
+name: Promedion & Dr Kamil Pietrasik Research Monitor
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: promedion-research-monitor
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Search public web news and indexed pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, xml.etree.ElementTree as ET
+          import json, os, re, html
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          queries = [
+              '"Promedion" clinic',
+              '"Promedion" "Kamil Pietrasik"',
+              '"Kamil Pietrasik" plastic surgery',
+              '"Kamil Pietrasik" chirurgia plastyczna',
+              '"Kamil Pietrasik" chirurg',
+              'Promedion klinika chirurgia plastyczna',
+          ]
+          feeds = []
+          for q in queries:
+              feeds.append(("Google News", "https://news.google.com/rss/search?q="+urllib.parse.quote(q)+"&hl=pl&gl=PL&ceid=PL:pl"))
+              feeds.append(("Bing News", "https://www.bing.com/news/search?q="+urllib.parse.quote(q)+"&format=rss"))
+          headers={"User-Agent":"Mozilla/5.0 (compatible; GitHubActionsResearchMonitor/1.0)"}
+          results=[]
+          for source,url in feeds:
+              try:
+                  req=urllib.request.Request(url,headers=headers)
+                  data=urllib.request.urlopen(req,timeout=25).read()
+                  root=ET.fromstring(data)
+                  for item in root.findall(".//item"):
+                      title=(item.findtext("title") or "").strip()
+                      link=(item.findtext("link") or "").strip()
+                      desc=html.unescape(re.sub("<[^>]+>"," ",item.findtext("description") or "")).strip()
+                      pub=(item.findtext("pubDate") or "").strip()
+                      if title and link:
+                          results.append({"title":title,"url":link,"description":desc[:700],"published":pub,"source_feed":source,"query":q})
+              except Exception as e:
+                  print(f"Feed warning ({source}): {e}")
+          # unique URLs
+          unique={}
+          for item in results:
+              key=item["url"].split("&utm_")[0].strip()
+              unique.setdefault(key,item)
+          results=list(unique.values())
+          state_path=Path("research/promedion/seen.json")
+          state_path.parent.mkdir(parents=True,exist_ok=True)
+          try:
+              state=json.loads(state_path.read_text(encoding="utf-8"))
+          except Exception:
+              state={"seen_urls":[]}
+          seen=set(state.get("seen_urls",[]))
+          fresh=[x for x in results if x["url"] not in seen]
+          seen.update(x["url"] for x in results)
+          state={"updated_utc":datetime.now(timezone.utc).isoformat(),"seen_urls":sorted(seen)}
+          state_path.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
+          now=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+          out=Path("research/promedion")
+          out.mkdir(parents=True,exist_ok=True)
+          report=out/"latest.md"
+          lines=["# Promedion / Dr. Kamil Pietrasik – public information monitor","",f"Run: {now}","",f"Search results scanned: {len(results)}",f"New items since previous runs: {len(fresh)}",""]
+          if fresh:
+              lines += ["## Newly discovered links",""]
+              for x in fresh:
+                  lines += [f"### {x['title']}",f"- Source feed: {x['source_feed']}",f"- Published: {x['published'] or 'date not provided'}",f"- Search: {x['query']}",f"- Link: {x['url']}","",x["description"],""]
+          else:
+              lines += ["No new links detected in this run. Existing links are not repeated.",""]
+          lines += ["## Search coverage",""] + [f"- {q}" for q in queries] + ["","Note: this workflow monitors RSS-indexed public web/news results. It does not access private accounts, patient records, or non-public information. RSS search coverage is not exhaustive."]
+          report.write_text("\n".join(lines),encoding="utf-8")
+          # Keep a dated report only when new results are found
+          if fresh:
+              date=datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+              (out/f"report-{date}.md").write_text("\n".join(lines),encoding="utf-8")
+          print(f"Found {len(results)} unique links; {len(fresh)} new.")
+          PY
+
+      - name: Commit updated research report and deduplication history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add research/promedion
+          if git diff --cached --quiet; then
+            echo "No report/state changes to commit."
+          else
+            git commit -m "Update Promedion public research monitor"
+            git push
+          fi
