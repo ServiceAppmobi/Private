@@ -141,7 +141,7 @@ jobs:
               msg["Subject"]=f"PROMEDION ALERT — {len(alert_items)} new public patient/review results — {now.strftime('%Y-%m-%d %H:%M UTC')}"
               msg["From"]=sender; msg["To"]=recipient
               plain=["PROMEDION / DR KAMIL PIETRASIK — NEW PUBLIC SEARCH RESULTS",f"Generated: {timestamp}",f"New + queued results: {len(alert_items)}",""]
-              html_parts=[f"<h2>Promedion / Dr Kamil Pietrasik — new public search results</h2><p>{timestamp} · {len(fresh)} new result(s)</p>"]
+              html_parts=[f"<h2>Promedion / Dr Kamil Pietrasik — new public search results</h2><p>{timestamp} · {len(alert_items)} alert result(s)</p>"]
               for x,pl,en in email_blocks:
                   plain += [f"TITLE: {x['title']}",f"Published: {x['published'] or 'unknown'}",f"Search: {x['query']}",f"Original source: {x['source_feed']}",f"URL: {x['url']}",f"Translate to Polish: {google_translate_link(x['url'],'pl')}",f"Translate to English: {google_translate_link(x['url'],'en')}",f"Original excerpt: {x['description'] or '(no snippet)'}"]
                   if pl: plain += ["Polish translation:",pl]
